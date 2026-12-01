@@ -16,14 +16,15 @@ O serviço reconhece os esquemas de banco com vínculo por `equipamento_componen
 
 ## Regras de alerta
 
-- Uma amostra abaixo do limite mínimo ou acima do máximo abre uma ocorrência. Igualdade com o limite é permitida.
+- Uma amostra abaixo do limite mínimo ou acima do máximo gera um alerta Crítico, com prioridade `Highest` no Jira.
+- A faixa de Atenção começa em 90% do limite máximo e inclui a igualdade com o máximo, com prioridade `High` no Jira. Por exemplo, para máximo de 90%, a atenção começa em 81% e o crítico ocorre acima de 90%.
 - O alerta é baseado na amostra mais recente; o worker não exige permanência contínua por cinco minutos.
 - Configurações desabilitadas ou sem limites aplicáveis não geram ocorrências.
 - Cada servidor e tipo de métrica tem controle independente.
-- A primeira violação cria um chamado Jira. Enquanto a ocorrência persistir, o serviço atualiza o chamado.
+- A primeira avaliação em Atenção ou Crítico cria um chamado Jira. Enquanto a ocorrência persistir, o serviço atualiza o mesmo chamado, incluindo mudanças de severidade e prioridade.
 - Cada integração respeita um intervalo mínimo de cinco minutos entre tentativas, inclusive após reiniciar o container.
 - Uma atualização exige nova amostra. Consultar novamente o mesmo dado não repete a notificação.
-- Duas amostras válidas dentro dos limites confirmam a recuperação local. O encerramento do chamado segue o workflow do Jira.
+- Duas amostras válidas fora das faixas de Atenção e Crítico confirmam a recuperação local. O encerramento do chamado segue o workflow do Jira.
 - Amostras futuras, inválidas, incompatíveis com a unidade ou com mais de 15 minutos são descartadas por padrão.
 
 A recuperação também considera a periodicidade de lotes da ETL. Uma lacuna maior que a validade da amostra ou três intervalos de coleta — o que for maior — reinicia a contagem de recuperação.

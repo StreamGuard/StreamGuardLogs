@@ -4,6 +4,7 @@ public class IssueFieldsDto {
     private ProjectDto project;
     private String summary;
     private IssueTypeDto issuetype;
+    private java.util.Map<String, Object> priority;
     private java.util.List<String> labels;
     private java.util.Map<String, Object> description;
 
@@ -39,6 +40,12 @@ public class IssueFieldsDto {
 
     public void setIssuetype(IssueTypeDto issuetype) {
         this.issuetype = issuetype;
+    }
+    public java.util.Map<String, Object> getPriority() {
+        return priority;
+    }
+    public void setPriority(java.util.Map<String, Object> priority) {
+        this.priority = priority;
     }
     public java.util.List<String> getLabels() {
         return labels;

@@ -87,7 +87,7 @@ public final class AlertaService {
                       m.instante().isBefore(LocalDateTime.parse(estado.dados.inicioProcessamento))) continue;
                 avaliar(m, c);
                 var slot = estado.dados.metricas.get(m.chave());
-                if (m.valida() && c.aplicavel() && c.unidade().equals(m.unidade()) && c.violacao(m.valor()) != null &&
+                if (m.valida() && c.aplicavel() && c.unidade().equals(m.unidade()) && c.severidade(m.valor()) != null &&
                       c.assinatura().equals(slot.configuracao)) {
                     emAlerta.add(m.chave());
                 }
@@ -125,11 +125,13 @@ public final class AlertaService {
         // A ETL entrega lotes a cada cinco minutos, mesmo que a coleta seja de cinco segundos.
         if (ultima != null && m.instante().isAfter(ultima.plusSeconds(Math.max(c.intervalo() * 3, maxIdade)))) slot.recuperacoes = 0;
         slot.ultimaAvaliacao = m.instante().toString();
-        String direcao = c.violacao(m.valor());
-        if (direcao == null) {
+        String severidade = c.severidade(m.valor());
+        if (severidade == null) {
             if (slot.ativa != null && ++slot.recuperacoes >= confirmarRecuperacao) encerrar(slot, "RECUPERACAO_CONFIRMADA");
             return;
         }
+        String direcao = c.violacao(m.valor());
+        if (direcao == null) direcao = "ATENCAO";
         slot.recuperacoes = 0;
         Ocorrencia o;
         if (slot.ativa == null) {
@@ -150,8 +152,9 @@ public final class AlertaService {
         o.unidade = m.unidade();
         o.ultimaAmostra = m.instante().toString();
         o.valor = Modelo.texto(m.valor());
-        o.limite = Modelo.texto(c.limite(direcao));
+        o.limite = Modelo.texto(severidade.equals("ATENCAO") ? c.limiteAtencao() : c.limite(direcao));
         o.direcao = direcao;
+        o.severidade = severidade;
         o.configuracao = c.assinatura();
         o.revisao++;
         log("ALERTA_AVALIADO", o);
@@ -258,6 +261,7 @@ public final class AlertaService {
         campos.put("valor", o.valor);
         campos.put("limite", o.limite);
         campos.put("direcao", o.direcao);
+        campos.put("severidade", o.severidade);
         campos.put("unidade", o.unidade);
         campos.put("amostra", o.ultimaAmostra);
         campos.put("jira", o.issueKey);

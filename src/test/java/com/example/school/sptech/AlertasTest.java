@@ -172,11 +172,11 @@ class AlertasTest {
         assertEquals(0, mensagens);
     }
 
-    @Test void limitesMinimoMaximoIgualdadeEComponentesIndependentes() throws Exception {
+    @Test void limitesMinimoMaximoEComponentesIndependentes() throws Exception {
         // Testa todas as unidades sem assumir percentuais para rede, RAM ou carga.
         for (var item : Modelo.UNIDADES.entrySet()) {
             configs.put("1|" + item.getKey(), config(item.getKey(), item.getValue(), true, "10", "80"));
-            medir(1, item.getKey(), "80");
+            medir(1, item.getKey(), "70");
         }
         try (var estado = new Estado(pasta)) {
             var s = servico(estado);
@@ -231,11 +231,11 @@ class AlertasTest {
 
     @Test void alteracaoDeConfigReavaliaAmostraAtualEDesabilitacaoCancelaEnvios() throws Exception {
         configs.put("1|USO_CPU", config("USO_CPU", "%", true, null, "99"));
-        medir(1, "USO_CPU", "91");
+        medir(1, "USO_CPU", "88");
         try (var estado = new Estado(pasta)) {
             var s = servico(estado);
             s.ciclo(); assertEquals(0, criacoes);
-            configs.put("1|USO_CPU", config("USO_CPU", "%", true, null, "90"));
+            configs.put("1|USO_CPU", config("USO_CPU", "%", true, null, "85"));
             clock.avancar(60); s.ciclo(); assertEquals(1, criacoes);
             configs.put("1|USO_CPU", config("USO_CPU", "%", false, null, "80"));
             clock.avancar(300); medir(1, "USO_CPU", "95"); s.ciclo();
@@ -320,6 +320,51 @@ class AlertasTest {
         assertFalse(dados.medicoes().stream().filter(m -> m.tipo().equals("USO_CPU")).findFirst().orElseThrow().valida());
         assertEquals(1, dados.rejeitados());
         assertThrows(IOException.class, () -> Silver.ler(new StringReader("servidor_id,valor\n1,99"), "etag"));
+    }
+
+    @Test void classificaFaixaDeAtencaoELimitesCriticos() {
+        var c = config("USO_CPU", "%", true, "10", "80");
+        assertNull(c.severidade(new BigDecimal("71.99")));
+        assertEquals("ATENCAO", c.severidade(new BigDecimal("72")));
+        assertEquals("ATENCAO", c.severidade(new BigDecimal("80")));
+        assertEquals("CRITICO", c.severidade(new BigDecimal("80.01")));
+        assertNull(c.severidade(new BigDecimal("10")));
+        assertEquals("CRITICO", c.severidade(new BigDecimal("9.99")));
+    }
+
+    @Test void evoluiAtencaoParaCriticoNoMesmoChamadoAposCincoMinutos() throws Exception {
+        configs.put("1|USO_CPU", config("USO_CPU", "%", true, null, "80"));
+        medir(1, "USO_CPU", "72");
+        try (var estado = new Estado(pasta)) {
+            var s = servico(estado);
+            s.ciclo();
+            var campos = json.readTree(ultimoCorpo).path("fields");
+            assertEquals("High", campos.path("priority").path("name").asText());
+            assertTrue(campos.path("summary").asText().startsWith("[ATENÇÃO]"));
+            assertEquals("ATENCAO", estado.dados.ocorrencias.values().iterator().next().severidade);
+            clock.avancar(299);
+            medir(1, "USO_CPU", "81");
+            s.ciclo();
+            assertEquals(0, atualizacoes);
+            assertEquals(1, mensagens);
+            clock.avancar(1);
+            s.ciclo();
+            campos = json.readTree(ultimoCorpo).path("fields");
+            assertEquals("Highest", campos.path("priority").path("name").asText());
+            assertTrue(campos.path("summary").asText().startsWith("[CRÍTICO]"));
+            var ocorrencia = estado.dados.ocorrencias.values().iterator().next();
+            assertEquals("SUP-1", ocorrencia.issueKey);
+            assertEquals("CRITICO", ocorrencia.severidade);
+            assertEquals(1, criacoes);
+            assertEquals(1, atualizacoes);
+            assertEquals(2, mensagens);
+        }
+        try (var estado = new Estado(pasta)) {
+            assertEquals("CRITICO", estado.dados.ocorrencias.values().iterator().next().severidade);
+        }
+        var eventos = Files.readAllLines(pasta.resolve("alertas.jsonl"));
+        assertEquals("ATENCAO", json.readTree(eventos.get(0)).path("severidade").asText());
+        assertEquals("CRITICO", json.readTree(eventos.get(eventos.size() - 1)).path("severidade").asText());
     }
 
     @Test void travaDeProcessoEEstadoCorrompidoImpedemResetSilencioso() throws Exception {

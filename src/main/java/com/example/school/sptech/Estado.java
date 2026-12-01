@@ -36,6 +36,7 @@ public final class Estado implements AutoCloseable {
         public String valor;
         public String limite;
         public String direcao;
+        public String severidade;
         public String encerradaEm;
         public String encerramento;
         public String configuracao;

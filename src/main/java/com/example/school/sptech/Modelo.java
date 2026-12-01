@@ -13,6 +13,7 @@ public final class Modelo {
           Map.entry("TAXA_LEITURA_DISCO", "bytes/s"), Map.entry("TAXA_ESCRITA_DISCO", "bytes/s"),
           Map.entry("TAXA_ENVIO_REDE", "bytes/s"), Map.entry("TAXA_RECEBIMENTO_REDE", "bytes/s"),
           Map.entry("MEMORIA_TOTAL", "bytes"), Map.entry("DISCO_TOTAL", "bytes"),
+          Map.entry("PERDA_PACOTES", "%"),
           Map.entry("UPTIME", "s"), Map.entry("CAPACIDADE_REDE", "bytes/s"));
 
     public record Medicao(long servidor, LocalDateTime instante, String tipo, BigDecimal valor, String unidade) {
@@ -36,6 +37,17 @@ public final class Modelo {
             if (minimo != null && valor.compareTo(minimo) < 0) return "MINIMO";
             if (maximo != null && valor.compareTo(maximo) > 0) return "MAXIMO";
             return null;
+        }
+
+        public String severidade(BigDecimal valor) {
+            if (violacao(valor) != null) return "CRITICO";
+            // A faixa de atenção começa em 90% do limite máximo cadastrado.
+            if (maximo != null && maximo.signum() > 0 && valor.compareTo(limiteAtencao()) >= 0) return "ATENCAO";
+            return null;
+        }
+
+        public BigDecimal limiteAtencao() {
+            return maximo == null ? null : maximo.multiply(new BigDecimal("0.90"));
         }
 
         public BigDecimal limite(String direcao) { return direcao.equals("MINIMO") ? minimo : maximo; }

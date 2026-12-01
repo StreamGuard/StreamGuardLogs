@@ -78,6 +78,7 @@ public class Jira {
     public String criar(Ocorrencia o) throws IOException, InterruptedException {
         validarId(o.id);
         var campos = new IssueFieldsDto(new ProjectDto(projeto), resumo(o), new IssueTypeDto(tipo));
+        campos.setPriority(Map.of("name", prioridade(o)));
         campos.setLabels(List.of("streamguard", "sg-" + o.id));
         String contexto = contexto(o);
         campos.setDescription(Map.of("type", "doc", "version", 1, "content", List.of(
@@ -102,7 +103,8 @@ public class Jira {
         String contexto = contexto(o);
         var descricao = Map.of("type", "doc", "version", 1, "content", List.of(
               Map.of("type", "paragraph", "content", List.of(Map.of("type", "text", "text", contexto)))));
-        String json = objectMapper.writeValueAsString(Map.of("fields", Map.of("summary", resumo(o), "description", descricao)));
+        String json = objectMapper.writeValueAsString(Map.of("fields", Map.of(
+              "summary", resumo(o), "priority", Map.of("name", prioridade(o)), "description", descricao)));
         var resposta = httpClient.send(pedido("/rest/api/3/issue/" + o.issueKey)
               .PUT(HttpRequest.BodyPublishers.ofString(json)).build(), HttpResponse.BodyHandlers.ofString());
         if (resposta.statusCode() != 204 && resposta.statusCode() != 200) {
@@ -112,16 +114,23 @@ public class Jira {
 
     public String url(String chave) { return baseUrl + "/browse/" + chave; }
 
+    private static String prioridade(Ocorrencia o) {
+        return "CRITICO".equals(o.severidade) ? "Highest" : "High";
+    }
+
     public static String resumo(Ocorrencia o) {
-        String texto = (o.teste ? "[HOMOLOGAÇÃO] " : "") + "StreamGuard servidor " + o.servidor + " " + o.tipo + ": " + o.valor + " " + o.unidade;
+        String gravidade = "CRITICO".equals(o.severidade) ? "[CRÍTICO] " : "[ATENÇÃO] ";
+        String texto = (o.teste ? "[HOMOLOGAÇÃO] " : "") + gravidade + "StreamGuard servidor " + o.servidor + " " + o.tipo + ": " + o.valor + " " + o.unidade;
         return texto.substring(0, Math.min(texto.length(), 255));
     }
 
     public static String contexto(Ocorrencia o) {
         return (o.teste ? "Ambiente: HOMOLOGAÇÃO — amostra sintética isolada; não representa uma medição real.\n" : "")
               + "Empresa: " + o.empresa + "\nServidor: " + o.servidor + " (" + o.hostname + ")"
+              + "\nSeveridade: " + ("CRITICO".equals(o.severidade) ? "Crítico" : "Atenção")
               + "\nComponente: " + o.componente + "\nMétrica: " + o.tipo + "\nValor: " + o.valor
-              + "\nLimite " + o.direcao + ": " + o.limite + "\nUnidade: " + o.unidade
+              + ("ATENCAO".equals(o.direcao) ? "\nLimite de atenção (90% do máximo): " : "\nLimite " + o.direcao + ": ")
+              + o.limite + "\nUnidade: " + o.unidade
               + "\nHorário da amostra: " + o.ultimaAmostra + "\nOcorrência: " + o.id;
     }
 
