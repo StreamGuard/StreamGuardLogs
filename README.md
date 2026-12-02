@@ -10,7 +10,7 @@ Capturador → S3 Bronze → Lambda ETL → S3 Silver → StreamGuardLogs → Ji
                                              MySQL / config_metrica
 ~~~
 
-O worker consulta as configurações no MySQL a cada 60 segundos e verifica as partições diárias `silver/<empresa>/<dia>/metricas.csv`. Para cada servidor e tipo de métrica, avalia a amostra válida mais recente, respeitando unidade, limites e estado da configuração.
+O worker consulta as configurações no MySQL a cada 60 segundos e verifica as partições diárias `silver/<empresa>/<dia>/metricas.json`. Para cada servidor e tipo de métrica, avalia a amostra válida mais recente, respeitando unidade, limites e estado da configuração.
 
 O serviço reconhece os esquemas de banco com vínculo por `equipamento_componente` e o esquema legado em que o componente se associa diretamente ao equipamento. A estrutura é identificada por metadados JDBC; o worker não executa migrações.
 
@@ -31,10 +31,10 @@ A recuperação também considera a periodicidade de lotes da ETL. Uma lacuna ma
 
 ## Contrato da Silver
 
-O CSV esperado contém estas colunas:
+O JSON esperado é uma lista de objetos com estes campos:
 
-~~~csv
-servidor_id,timestamp,tipo,valor,unidade
+~~~json
+[{"servidor_id":"1","timestamp":"2026-11-19 12:00:00","tipo":"USO_CPU","valor":99,"unidade":"%"}]
 ~~~
 
 São reconhecidos uso de CPU/RAM/disco, carga da CPU, memória disponível, taxas de disco e rede e dados de inventário. Percentuais, bytes, bytes por segundo, segundos e carga são comparados em suas próprias unidades. O legado `Uso` em porcentagem é reconhecido para CPU, RAM e disco. O worker não infere conversões de unidade nem direção de tráfego. Duplicatas conflitantes são rejeitadas; configurações duplicadas para servidor e métrica suspendem a avaliação.
@@ -92,7 +92,7 @@ No schema atual do StreamGuard, o nome é `StreamGuard` com S maiúsculo. Manten
 GRANT SELECT ON `StreamGuard`.* TO 'streamguard_alertas'@'%';
 ~~~
 
-`ALERTAS_DESDE` aceita um horário local ISO sem offset e define o início de um estado novo. `SILVER_CHAVE` seleciona explicitamente outro objeto, inclusive o caminho legado `silver/atual/metricas.csv`.
+`ALERTAS_DESDE` aceita um horário local ISO sem offset e define o início de um estado novo. `SILVER_CHAVE` seleciona explicitamente outro objeto JSON, inclusive o caminho `silver/atual/metricas.json`.
 
 ## Implantação com Docker Compose
 

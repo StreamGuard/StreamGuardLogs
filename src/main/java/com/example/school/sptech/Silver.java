@@ -1,15 +1,14 @@
 package com.example.school.sptech;
 
 import com.example.school.sptech.Modelo.Medicao;
-import org.apache.commons.csv.CSVFormat;
-import org.apache.commons.csv.DuplicateHeaderMode;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.PushbackReader;
 import java.io.Reader;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -27,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 
 public final class Silver {
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final DateTimeFormatter DATA =
           DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT);
     public record Snapshot(String versao, List<Medicao> medicoes, long rejeitados) {}
@@ -58,7 +58,7 @@ public final class Silver {
         } else {
             for (long empresa : empresas) {
                 for (int atraso = 1; atraso >= 0; atraso--) {
-                    String chave = "silver/" + empresa + "/" + LocalDate.now(relogio).minusDays(atraso) + "/metricas.csv";
+                    String chave = "silver/" + empresa + "/" + LocalDate.now(relogio).minusDays(atraso) + "/metricas.json";
                     procuradas.add(chave);
                     obter(chave).ifPresent(s -> partes.add(new Particao(empresa, s)));
                 }
@@ -95,29 +95,37 @@ public final class Silver {
     }
 
     public static Snapshot ler(Reader entrada, String versao) throws IOException {
-        var leitor = new PushbackReader(entrada, 1);
-        int primeiro = leitor.read();
-        if (primeiro != -1 && primeiro != '\ufeff') leitor.unread(primeiro);
-        var formato = CSVFormat.RFC4180.builder().setHeader().setSkipHeaderRecord(true)
-              .setIgnoreEmptyLines(true).setDuplicateHeaderMode(DuplicateHeaderMode.DISALLOW).get();
+        JsonNode raiz;
+        try {
+            raiz = JSON.readTree(entrada);
+        } catch (IOException erro) {
+            throw new IOException("JSON Silver malformado; checkpoint não avançado.", erro);
+        }
+        if (raiz == null || !raiz.isArray()) {
+            throw new IOException("JSON Silver deve conter uma lista de medições.");
+        }
         var unicas = new LinkedHashMap<String, Medicao>();
         long rejeitados = 0;
-        try (var parser = formato.parse(leitor)) {
-            var nomes = parser.getHeaderNames();
-            var esperadas = List.of("servidor_id", "timestamp", "tipo", "valor", "unidade");
-            if (nomes.size() != 5 || !nomes.containsAll(esperadas)) throw new IOException("Schema Silver incompatível.");
-            for (var linha : parser) {
-                try {
-                    if (!linha.isConsistent()) throw new IllegalArgumentException();
-                    long servidor = Long.parseLong(linha.get("servidor_id"));
-                    var instante = LocalDateTime.parse(linha.get("timestamp"), DATA);
-                    String tipo = linha.get("tipo"), unidade = linha.get("unidade");
+        var esperadas = Set.of("servidor_id", "timestamp", "tipo", "valor", "unidade");
+        for (var linha : raiz) {
+            if (!linha.isObject() || linha.size() != esperadas.size() || !linha.fieldNames().hasNext()) {
+                rejeitados++;
+                continue;
+            }
+            var campos = new java.util.HashSet<String>();
+            linha.fieldNames().forEachRemaining(campos::add);
+            if (!campos.equals(esperadas)) {
+                rejeitados++;
+                continue;
+            }
+            try {
+                    long servidor = inteiro(linha.get("servidor_id"));
+                    var instante = LocalDateTime.parse(texto(linha.get("timestamp")), DATA);
+                    String tipo = texto(linha.get("tipo")), unidade = texto(linha.get("unidade"));
                     if (servidor <= 0 || servidor > Integer.MAX_VALUE || !Modelo.UNIDADES.containsKey(tipo)) {
                         throw new IllegalArgumentException();
                     }
-                    BigDecimal valor;
-                    try { valor = new BigDecimal(linha.get("valor")); }
-                    catch (NumberFormatException erro) { valor = null; }
+                    BigDecimal valor = decimal(linha.get("valor"));
                     var medicao = new Medicao(servidor, instante, tipo, valor, unidade);
                     if (!medicao.valida()) rejeitados++;
                     String identidade = medicao.chave() + "|" + instante;
@@ -127,15 +135,34 @@ public final class Silver {
                         unicas.put(identidade, new Medicao(servidor, instante, tipo, null, unidade));
                         rejeitados++;
                     }
-                } catch (IllegalArgumentException | java.time.DateTimeException erro) {
+            } catch (IllegalArgumentException | java.time.DateTimeException erro) {
                     rejeitados++;
-                }
             }
-        } catch (RuntimeException erro) {
-            throw new IOException("CSV Silver malformado; checkpoint não avançado.", erro);
         }
         var medicoes = new ArrayList<>(unicas.values());
         medicoes.sort(Comparator.comparing(Medicao::instante).thenComparingLong(Medicao::servidor).thenComparing(Medicao::tipo));
         return new Snapshot(versao, medicoes, rejeitados);
+    }
+
+    private static String texto(JsonNode no) {
+        if (no == null || no.isNull() || !no.isValueNode()) throw new IllegalArgumentException();
+        return no.isTextual() ? no.textValue() : no.asText();
+    }
+
+    private static long inteiro(JsonNode no) {
+        if (no == null || no.isNull()) throw new IllegalArgumentException();
+        if (no.isIntegralNumber()) return no.longValue();
+        if (no.isTextual()) return Long.parseLong(no.textValue());
+        throw new IllegalArgumentException();
+    }
+
+    private static BigDecimal decimal(JsonNode no) {
+        if (no == null || no.isNull()) return null;
+        if (no.isNumber()) return no.decimalValue();
+        if (no.isTextual()) {
+            try { return new BigDecimal(no.textValue()); }
+            catch (NumberFormatException erro) { return null; }
+        }
+        return null;
     }
 }

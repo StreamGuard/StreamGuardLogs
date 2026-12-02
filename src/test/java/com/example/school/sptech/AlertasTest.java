@@ -311,15 +311,15 @@ class AlertasTest {
         assertEquals(1, mensagens); assertEquals(1, criacoes);
     }
 
-    @Test void csvConflitanteNaoEscolheValorArbitrarioEAceitaInventario() throws Exception {
-        String csv = "\ufeffservidor_id,timestamp,tipo,valor,unidade\n" +
-              "1,2026-11-19 12:00:00,USO_CPU,99,%\n1,2026-11-19 12:00:00,USO_CPU,70,%\n" +
-              "1,2026-11-19 12:00:00,MEMORIA_TOTAL,1024,bytes\n";
-        var dados = Silver.ler(new StringReader(csv), "etag");
+    @Test void jsonConflitanteNaoEscolheValorArbitrarioEAceitaInventario() throws Exception {
+        String json = "[{\"servidor_id\":\"1\",\"timestamp\":\"2026-11-19 12:00:00\",\"tipo\":\"USO_CPU\",\"valor\":99,\"unidade\":\"%\"}," +
+              "{\"servidor_id\":\"1\",\"timestamp\":\"2026-11-19 12:00:00\",\"tipo\":\"USO_CPU\",\"valor\":70,\"unidade\":\"%\"}," +
+              "{\"servidor_id\":\"1\",\"timestamp\":\"2026-11-19 12:00:00\",\"tipo\":\"MEMORIA_TOTAL\",\"valor\":1024,\"unidade\":\"bytes\"}]";
+        var dados = Silver.ler(new StringReader(json), "etag");
         assertEquals(2, dados.medicoes().size());
         assertFalse(dados.medicoes().stream().filter(m -> m.tipo().equals("USO_CPU")).findFirst().orElseThrow().valida());
         assertEquals(1, dados.rejeitados());
-        assertThrows(IOException.class, () -> Silver.ler(new StringReader("servidor_id,valor\n1,99"), "etag"));
+        assertThrows(IOException.class, () -> Silver.ler(new StringReader("{\"servidor_id\":1,\"valor\":99}"), "etag"));
     }
 
     @Test void classificaFaixaDeAtencaoELimitesCriticos() {
