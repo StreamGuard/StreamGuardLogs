@@ -50,20 +50,7 @@ São reconhecidos uso de CPU/RAM/disco, carga da CPU, memória disponível, taxa
 
 ## Configuração
 
-`.env.example` é apenas um modelo. Não coloque senhas, tokens ou webhooks no repositório.
-
-O Compose de implantação lê o arquivo privado `java.env` localizado um nível acima deste checkout. A pasta de implantação pode ser escolhida pela equipe:
-
-~~~text
-<diretorio-de-implantacao>/
-├── java.env
-└── StreamGuardLogs/
-    ├── compose.ec2.yaml
-    ├── Dockerfile
-    └── src/
-~~~
-
-Preencha `java.env` a partir do modelo `.env.example`, ajustando os valores ao ambiente. O Java recebe as variáveis pelo Compose e não carrega arquivos `.env` automaticamente.
+Não coloque senhas, tokens ou webhooks no repositório. A configuração de execução fica no arquivo privado `java.env` do repositório `streamguard-infraestrutura`, que injeta as variáveis no container Java.
 
 | Variável | Finalidade | Padrão |
 |---|---|---|
@@ -94,27 +81,14 @@ GRANT SELECT ON `StreamGuard`.* TO 'streamguard_alertas'@'%';
 
 `ALERTAS_DESDE` aceita um horário local ISO sem offset e define o início de um estado novo. `SILVER_CHAVE` seleciona explicitamente outro objeto JSON, inclusive o caminho `silver/atual/metricas.json`.
 
-## Implantação com Docker Compose
+## Implantação
 
-O arquivo `compose.ec2.yaml` executa somente o worker e conecta à rede Docker externa `streamguard_default`, que deve permitir acesso ao MySQL. Configure o caminho da implantação no ambiente antes de executar os comandos:
+O Dockerfile e o Compose da aplicação ficam no repositório `streamguard-infraestrutura`. O workflow de imagem executa `mvn verify`, constrói a imagem Java e publica a tag configurada no Docker Hub. A EC2 usa essa imagem pelo Compose e preserva o volume `estado_java` durante atualizações.
 
-~~~bash
-export STREAMGUARD_ROOT="/caminho/escolhido/para/streamguard"
-cd "$STREAMGUARD_ROOT/StreamGuardLogs"
-
-docker compose --project-name streamguard -f compose.ec2.yaml up -d --build java
-docker compose --project-name streamguard -f compose.ec2.yaml ps
-docker compose --project-name streamguard -f compose.ec2.yaml logs --tail 100 java
-~~~
-
-A imagem executa `mvn verify` durante o build e roda com usuário sem root. O volume `streamguard_estado_java` preserva o estado das ocorrências. Execute uma instância do worker por fluxo e mantenha o volume ao atualizar a imagem.
-
-A cadeia padrão do AWS SDK é usada para obter credenciais; em EC2, prefira uma IAM Role com acesso de leitura às partições Silver. Em rede bridge com IMDSv2, o acesso ao serviço de metadados deve estar disponível para os containers.
-
-Para consultar o histórico persistido:
+A cadeia padrão do AWS SDK é usada para obter credenciais; em EC2, a IAM Role da instância deve permitir leitura das partições Silver. Para consultar o histórico, use o Compose da infraestrutura:
 
 ~~~bash
-docker compose --project-name streamguard -f compose.ec2.yaml exec java tail -n 50 /estado/alertas.jsonl
+docker compose --project-name streamguard -f compose.yaml exec java tail -n 50 /estado/alertas.jsonl
 ~~~
 
 ## Operação e histórico
@@ -143,7 +117,8 @@ As ocorrências de homologação têm identidade separada das ocorrências reais
 
 ~~~bash
 mvn verify
-docker build -t streamguard-alertas .
 ~~~
+
+A construção da imagem é responsabilidade do workflow e do Dockerfile centralizado em `streamguard-infraestrutura`.
 
 Os testes automatizados usam relógio controlado, H2 em modo MySQL, cliente S3 simulado e servidores HTTP locais. Cobrem os dois esquemas de banco, limites, isolamento por empresa, ETag, duplicatas, recuperação, intervalo de envio, falhas parciais, histórico persistente e reinício. A homologação em ambiente implantado complementa esses testes com MySQL, S3, Jira e Slack reais.
