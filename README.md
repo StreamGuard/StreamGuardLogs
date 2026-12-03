@@ -37,6 +37,8 @@ O JSON esperado é uma lista de objetos com estes campos:
 [{"servidor_id":"1","timestamp":"2026-11-19 12:00:00","tipo":"USO_CPU","valor":99,"unidade":"%"}]
 ~~~
 
+Cada objeto deve conter exatamente os cinco campos do exemplo. O identificador do servidor aceita inteiro ou texto numérico; timestamp, tipo e unidade devem ser textos. Os valores decimais são preservados sem arredondamento na leitura para comparação com os limites. Arquivos malformados, com campos repetidos ou conteúdo após a lista são rejeitados sem avançar o checkpoint.
+
 São reconhecidos uso de CPU/RAM/disco, carga da CPU, memória disponível, taxas de disco e rede e dados de inventário. Percentuais, bytes, bytes por segundo, segundos e carga são comparados em suas próprias unidades. O legado `Uso` em porcentagem é reconhecido para CPU, RAM e disco. O worker não infere conversões de unidade nem direção de tráfego. Duplicatas conflitantes são rejeitadas; configurações duplicadas para servidor e métrica suspendem a avaliação.
 
 ## Requisitos

@@ -11,6 +11,54 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SilverTest {
+    private static String medicao(String servidor, String valor) {
+        return "{\"servidor_id\":" + servidor + ",\"timestamp\":\"2026-11-19 12:00:00\","
+              + "\"tipo\":\"USO_CPU\",\"valor\":" + valor + ",\"unidade\":\"%\"}";
+    }
+
+    @Test void aceitaContratoDaEtlComIdentificadorTextualOuNumerico() throws Exception {
+        var snapshot = Silver.ler(new StringReader("[" + medicao("\"1\"", "99") + ","
+              + medicao("2", "91") + "]"), "versao-json");
+        assertEquals("versao-json", snapshot.versao());
+        assertEquals(0, snapshot.rejeitados());
+        assertEquals(List.of(1L, 2L), snapshot.medicoes().stream().map(Modelo.Medicao::servidor).toList());
+        assertTrue(snapshot.medicoes().stream().allMatch(Modelo.Medicao::valida));
+        assertTrue(Silver.ler(new StringReader("[]"), "v").medicoes().isEmpty());
+    }
+
+    @Test void preservaPrecisaoParaCompararLimiteSemArredondamento() throws Exception {
+        var snapshot = Silver.ler(new StringReader("[" + medicao("1", "90.0000000000000001") + "]"), "v");
+        var valor = snapshot.medicoes().getFirst().valor();
+        assertEquals(0, new java.math.BigDecimal("90.0000000000000001").compareTo(valor));
+        var config = new Modelo.Configuracao("USO_CPU", "%", true, 60, null,
+              new java.math.BigDecimal("90"), 1, "servidor", "CPU");
+        assertEquals("CRITICO", config.severidade(valor));
+    }
+
+    @Test void rejeitaIdentificadorQuePoderiaTransbordarParaOutroServidor() throws Exception {
+        var snapshot = Silver.ler(new StringReader("[" + medicao("18446744073709551617", "99")
+              + "," + medicao("\"18446744073709551617\"", "99") + "]"), "v");
+        assertEquals(2, snapshot.rejeitados());
+        assertTrue(snapshot.medicoes().isEmpty());
+    }
+
+    @Test void rejeitaDocumentoTruncadoDuplicadoOuComConteudoDepoisDaLista() {
+        for (String json : List.of("[", "{}", "[] []", "[] lixo",
+              "[" + medicao("1", "99").replace("\"valor\":99", "\"valor\":70,\"valor\":99") + "]")) {
+            assertThrows(IOException.class, () -> Silver.ler(new StringReader(json), "v"), json);
+        }
+    }
+
+    @Test void preservaIdentidadeDeMedicaoInvalidaERejeitaCamposIncompativeis() throws Exception {
+        String extra = medicao("2", "99").replace("\"unidade\":\"%\"", "\"unidade\":\"%\",\"extra\":true");
+        String ausente = medicao("3", "99").replace(",\"unidade\":\"%\"", "");
+        var snapshot = Silver.ler(new StringReader("[" + medicao("1", "null") + "," + extra + "," + ausente + "]"), "v");
+        assertEquals(3, snapshot.rejeitados());
+        assertEquals(1, snapshot.medicoes().size());
+        assertEquals(1, snapshot.medicoes().getFirst().servidor());
+        assertFalse(snapshot.medicoes().getFirst().valida());
+    }
+
     @Test void consultaParticoesDaEmpresaUsaIfMatchEReaproveitaETag() throws Exception {
         var clock = new AlertasTest.Relogio();
         var chaves = new ArrayList<String>();

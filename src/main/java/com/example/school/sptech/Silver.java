@@ -1,6 +1,8 @@
 package com.example.school.sptech;
 
 import com.example.school.sptech.Modelo.Medicao;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -26,7 +28,10 @@ import java.util.Map;
 import java.util.Set;
 
 public final class Silver {
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = new ObjectMapper()
+          .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+          .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+          .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     private static final DateTimeFormatter DATA =
           DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT);
     public record Snapshot(String versao, List<Medicao> medicoes, long rejeitados) {}
@@ -145,13 +150,13 @@ public final class Silver {
     }
 
     private static String texto(JsonNode no) {
-        if (no == null || no.isNull() || !no.isValueNode()) throw new IllegalArgumentException();
-        return no.isTextual() ? no.textValue() : no.asText();
+        if (no == null || !no.isTextual()) throw new IllegalArgumentException();
+        return no.textValue();
     }
 
     private static long inteiro(JsonNode no) {
         if (no == null || no.isNull()) throw new IllegalArgumentException();
-        if (no.isIntegralNumber()) return no.longValue();
+        if (no.isIntegralNumber() && no.canConvertToLong()) return no.longValue();
         if (no.isTextual()) return Long.parseLong(no.textValue());
         throw new IllegalArgumentException();
     }
